@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @main
-struct StickyWindowTabsApp: App {
+struct NexrailApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let button = item.button {
             button.image = NSImage(
                 systemSymbolName: "macwindow.on.rectangle",
-                accessibilityDescription: "StickyWindowTabs"
+                accessibilityDescription: "Nexrail"
             )
             button.image?.isTemplate = true
         }
@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: "Quit StickyWindowTabs",
+            title: "Quit Nexrail",
             action: #selector(quitApp),
             keyEquivalent: "q"
         )

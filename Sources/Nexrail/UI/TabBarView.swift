@@ -270,7 +270,7 @@ struct TabBarView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help("Grant Accessibility permission so StickyWindowTabs can read window titles and switch directly to any Space/window")
+                .help("Grant Accessibility permission so Nexrail can read window titles and switch directly to any Space/window")
             }
 
             if barController.isSearchExpanded {

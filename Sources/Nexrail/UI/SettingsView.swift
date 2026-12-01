@@ -19,7 +19,7 @@ final class SettingsWindowController {
         )
         let hosting = NSHostingController(rootView: settingsView)
         let window = NSWindow(contentViewController: hosting)
-        window.title = "StickyWindowTabs Preferences"
+        window.title = "Nexrail Preferences"
         window.styleMask = [.titled, .closable]
         window.setContentSize(NSSize(width: 450, height: 460))
         window.center()

@@ -1,12 +1,12 @@
-# StickyWindowTabs
+# Nexrail
 
-A lightweight, native macOS floating tab bar that stays sticky across every Desktop and Full-Screen Space—giving you clickable tabs for all your **Mission Control Spaces**, **Full-Screen Apps**, and **Open Windows**.
+A lightweight, native macOS floating tab rail that stays sticky across every Desktop and Full-Screen Space—giving you clickable tabs for all your **Mission Control Spaces**, **Full-Screen Apps**, and **Open Windows**.
 
 ---
 
-## Why StickyWindowTabs?
+## Why Nexrail?
 
-By default, macOS hides your Spaces behind Mission Control (`Ctrl + Up`) and groups all windows of an app behind a single Dock icon. **StickyWindowTabs** keeps a sleek frosted-glass tab bar floating on screen so you can see every Space and window at a glance and jump straight to it with one click.
+By default, macOS hides your Spaces behind Mission Control (`Ctrl + Up`) and groups all windows of an app behind a single Dock icon. **Nexrail** keeps a sleek frosted-glass tab rail floating on screen so you can see every Space and window at a glance and jump straight to it with one click.
 
 ---
 
@@ -17,7 +17,7 @@ By default, macOS hides your Spaces behind Mission Control (`Ctrl + Up`) and gro
   - Distinguishes between multiple full-screen windows of the same app (e.g., two separate full-screen VS Code projects) using each window's title.
   - Shows a live window count badge on each Desktop tab and highlights your currently active Space.
 - **Sticky Everywhere — Even in Full-Screen**
-  - Uses a non-activating floating panel (`canJoinAllSpaces` + `fullScreenAuxiliary`) so clicking tabs never steals focus unexpectedly and the bar stays accessible inside Full-Screen apps.
+  - Uses a non-activating floating panel (`canJoinAllSpaces` + `fullScreenAuxiliary`) so clicking tabs never steals focus unexpectedly and the rail stays accessible inside Full-Screen apps.
 - **Draggable Anywhere on Screen**
   - Grab the 6-dot **drag grip** on the left (or any empty background/padding on the bar) and drag it anywhere across any monitor.
   - Your custom position is saved automatically across restarts and tab updates.
@@ -44,9 +44,9 @@ By default, macOS hides your Spaces behind Mission Control (`Ctrl + Up`) and gro
 ```bash
 chmod +x scripts/build-app.sh
 ./scripts/build-app.sh
-rm -rf /Applications/StickyWindowTabs.app
-cp -R build/StickyWindowTabs.app /Applications/
-open /Applications/StickyWindowTabs.app
+rm -rf /Applications/Nexrail.app
+cp -R build/Nexrail.app /Applications/
+open /Applications/Nexrail.app
 ```
 
 ---
@@ -55,24 +55,24 @@ open /Applications/StickyWindowTabs.app
 
 1. **Grant Accessibility Permission**
    - On first launch, click **Enable Access** on the right side of the bar (or **Grant Accessibility Access…** in the menu bar icon).
-   - Toggle **StickyWindowTabs** ON in **System Settings → Privacy & Security → Accessibility**.
-   - This lets StickyWindowTabs read full-screen window titles across Spaces and raise specific windows directly.
+   - Toggle **Nexrail** ON in **System Settings → Privacy & Security → Accessibility**.
+   - This lets Nexrail read full-screen window titles across Spaces and raise specific windows directly.
    - *Tip for developers rebuilding from source*: Because `build-app.sh` uses ad-hoc signing (`codesign --sign -`), rebuilding changes the binary's signature hash. If macOS still asks for access after a rebuild, run:
      ```bash
-     tccutil reset Accessibility com.stickywindowtabs.app
+     tccutil reset Accessibility com.nexrail.app
      ```
      and re-enable it once in System Settings.
 
 2. **(Optional) Enable Mission Control Desktop Shortcuts for Empty Desktops**
    - If you switch to an **empty** Desktop (e.g., `Desktop 2` with 0 windows), macOS's private Space-switch API can occasionally ignore empty transitions unless Mission Control shortcuts are enabled.
-   - Go to **System Settings → Keyboard → Keyboard Shortcuts → Mission Control** and enable **Switch to Desktop 1**, **Switch to Desktop 2**, etc. StickyWindowTabs will automatically use them as a fallback when needed.
+   - Go to **System Settings → Keyboard → Keyboard Shortcuts → Mission Control** and enable **Switch to Desktop 1**, **Switch to Desktop 2**, etc. Nexrail will automatically use them as a fallback when needed.
 
 ---
 
 ## Tips for the Best Workflow
 
 - **Name Your Desktops**: Right-click `Desktop 1` or `Desktop 2` → **Rename Space…** to label them by workflow (e.g., `Code`, `Browser`, `Personal`).
-- **Position It Where You Prefer**: Drag the bar to the top corner, bottom above the Dock, or onto a secondary monitor—double-click the 6-dot grip anytime to re-center at the top.
+- **Position It Where You Prefer**: Drag the rail to the top corner, bottom above the Dock, or onto a secondary monitor—double-click the 6-dot grip anytime to re-center at the top.
 - **Use Compact Mode for More Tabs**: Toggle **Compact Mode** from the menu bar icon or **Preferences…** (`⌘,`) and adjust **Max Tab Width** if you keep 8+ Spaces or windows open.
 - **Hide Noise Apps**: Right-click any noisy app's window tab → **Exclude [App] from Bar**. You can restore excluded apps anytime in **Preferences…**.
 - **Hide / Show Quickly**: Click the `⌃` chevron on the right end of the bar to tuck it away, and bring it back anytime from the menu bar icon (`macwindow.on.rectangle`).
@@ -82,14 +82,17 @@ open /Applications/StickyWindowTabs.app
 ## Project Structure
 
 ```text
-StickyWindowTabs/
+Nexrail/
 ├── Package.swift
 ├── README.md
+├── Resources/
+│   ├── AppIcon.icns
+│   └── AppIcon.png
 ├── scripts/
 │   └── build-app.sh
 └── Sources/
-    └── StickyWindowTabs/
-        ├── StickyWindowTabsApp.swift
+    └── Nexrail/
+        ├── NexrailApp.swift
         ├── Models/
         │   ├── SpaceItem.swift
         │   └── WindowItem.swift

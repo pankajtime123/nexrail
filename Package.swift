@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "StickyWindowTabs",
+    name: "Nexrail",
     platforms: [
         .macOS(.v13)
     ],
     products: [
-        .executable(name: "StickyWindowTabs", targets: ["StickyWindowTabs"])
+        .executable(name: "Nexrail", targets: ["Nexrail"])
     ],
     targets: [
         .executableTarget(
-            name: "StickyWindowTabs",
-            path: "Sources/StickyWindowTabs"
+            name: "Nexrail",
+            path: "Sources/Nexrail"
         )
     ]
 )
