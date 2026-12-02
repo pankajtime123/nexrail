@@ -14,6 +14,7 @@ final class SpaceManager: ObservableObject {
     private struct SpaceWindowRef {
         let wid: UInt32
         let pid: pid_t
+        let isFinder: Bool
         let title: String?
     }
 
@@ -53,9 +54,12 @@ final class SpaceManager: ObservableObject {
         let settings = AppSettings.shared
         let displaySpaces = SkyLightBridge.copyManagedDisplaySpaces()
         let cgWindows = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
-        let regularPIDs = Set(
-            NSWorkspace.shared.runningApplications
-                .filter { $0.activationPolicy == .regular && !$0.isTerminated }
+        let regularApps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && !$0.isTerminated }
+        let regularPIDs = Set(regularApps.map(\.processIdentifier))
+        let finderPIDs = Set(
+            regularApps
+                .filter { $0.bundleIdentifier == "com.apple.finder" }
                 .map(\.processIdentifier)
         )
 
@@ -96,14 +100,19 @@ final class SpaceManager: ObservableObject {
             // Skip windows assigned to "All Desktops" so Desktop switching targets a Space-specific window
             guard spaceIDs.count == 1, let targetSID = spaceIDs.first else { continue }
 
-            let ref = SpaceWindowRef(wid: wid, pid: pid, title: cgTitle)
+            let ref = SpaceWindowRef(
+                wid: wid,
+                pid: pid,
+                isFinder: finderPIDs.contains(pid),
+                title: cgTitle
+            )
             windowsBySpace[targetSID, default: []].append(ref)
         }
 
         var nextTopWindowBySpace: [UInt64: SpaceWindowRef] = [:]
         for (sid, list) in windowsBySpace {
-            if let first = list.first {
-                nextTopWindowBySpace[sid] = first
+            if let preferred = list.first(where: { !$0.isFinder }) ?? list.first {
+                nextTopWindowBySpace[sid] = preferred
             }
         }
         topWindowBySpace = nextTopWindowBySpace
@@ -218,7 +227,7 @@ final class SpaceManager: ObservableObject {
             SkyLightBridge.focusWindow(pid: topWin.pid, windowID: topWin.wid)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
                 if SkyLightBridge.activeSpaceID() != space.id {
-                    self?.switchToEmptyOrUnfocusedSpace(space)
+                    self?.switchToEmptySpace(space)
                 } else {
                     self?.scheduleRefresh(delay: 0.05)
                 }
@@ -226,30 +235,29 @@ final class SpaceManager: ObservableObject {
             return
         }
 
-        // Empty Desktop Space
-        switchToEmptyOrUnfocusedSpace(space)
+        // Empty Desktop Space (never call CGSManagedDisplaySetCurrentSpace because it freezes the compositor)
+        switchToEmptySpace(space)
     }
 
-    private func switchToEmptyOrUnfocusedSpace(_ space: SpaceItem) {
+    private func switchToEmptySpace(_ space: SpaceItem) {
         let currentIndex = spaces.first(where: { $0.isActive })?.index ?? space.index
         let delta = space.index - currentIndex
+        guard delta != 0 else { return }
 
-        if abs(delta) == 1 {
-            SkyLightBridge.performDockSwipe(right: delta > 0)
-            scheduleRefresh(delay: 0.42)
+        if triggerDesktopShortcutIfConfigured(desktopNumber: space.desktopNumber ?? space.index) {
+            scheduleRefresh(delay: 0.4)
             return
         }
 
-        let triggeredShortcut = triggerDesktopShortcutIfConfigured(desktopNumber: space.desktopNumber ?? space.index)
-        let delay: TimeInterval = triggeredShortcut ? 0.12 : 0.0
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            if SkyLightBridge.activeSpaceID() != space.id {
-                SkyLightBridge.setCurrentSpace(space.id, displayIdentifier: space.displayIdentifier)
-                SkyLightBridge.commitSpaceCompositorNudge(right: delta >= 0)
+        // Step smoothly via native Dock swipe gestures across the required number of Spaces
+        let steps = min(abs(delta), 8)
+        let goRight = delta > 0
+        for step in 0..<steps {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) * 0.22) {
+                SkyLightBridge.performDockSwipe(right: goRight)
             }
-            self?.scheduleRefresh(delay: 0.25)
         }
+        scheduleRefresh(delay: Double(steps) * 0.22 + 0.25)
     }
 
     func exitFullScreen(_ space: SpaceItem) {

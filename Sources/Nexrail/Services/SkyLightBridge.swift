@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+@preconcurrency import ApplicationServices
 import CoreGraphics
 import Foundation
 
@@ -193,10 +193,24 @@ enum SkyLightBridge {
         }
 
         if let app = NSRunningApplication(processIdentifier: pid) {
-            if #available(macOS 14.0, *) {
-                NSApp.yieldActivation(to: app)
+            if let bundleURL = app.bundleURL {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                config.addsToRecentItems = false
+                NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, _ in
+                    Task { @MainActor in
+                        if let el = axElement ?? fastAXElement(pid: pid, windowID: windowID) {
+                            AXUIElementSetAttributeValue(el, kAXMainAttribute as CFString, kCFBooleanTrue)
+                            AXUIElementPerformAction(el, kAXRaiseAction as CFString)
+                        }
+                    }
+                }
+            } else {
+                if #available(macOS 14.0, *) {
+                    NSApp.yieldActivation(to: app)
+                }
+                app.activate(options: [.activateIgnoringOtherApps])
             }
-            app.activate(options: [.activateIgnoringOtherApps])
         }
     }
 
@@ -206,41 +220,33 @@ enum SkyLightBridge {
     private static let kCGEventGestureHIDType = CGEventField(rawValue: 110)!
     private static let kCGEventGestureSwipeMotion = CGEventField(rawValue: 123)!
     private static let kCGEventGestureSwipeProgress = CGEventField(rawValue: 124)!
+    private static let kCGEventGestureSwipeVelX = CGEventField(rawValue: 129)!
     private static let kCGEventGesturePhase = CGEventField(rawValue: 132)!
     private static let kCGEventScrollGestureFlagBits = CGEventField(rawValue: 135)!
     private static let kCGEventGestureZoomDeltaX = CGEventField(rawValue: 139)!
 
     static func performDockSwipe(right: Bool) {
-        postDockSwipeStep(progress: 0.0, phase: 1, right: right)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) {
-            postDockSwipeStep(progress: 0.55, phase: 2, right: right)
+        let vel: Double = right ? 600.0 : -600.0
+        postDockSwipeStep(progress: 0.0, velocityX: 0.0, phase: 1, right: right)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
+            postDockSwipeStep(progress: 0.55, velocityX: vel, phase: 2, right: right)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) {
-            postDockSwipeStep(progress: 1.0, phase: 4, right: right)
-        }
-    }
-
-    /// Commits a CGSManagedDisplaySetCurrentSpace transition in Dock's compositor without needing a manual trackpad slide.
-    static func commitSpaceCompositorNudge(right: Bool = true) {
-        postDockSwipeStep(progress: 0.0, phase: 1, right: right)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
-            postDockSwipeStep(progress: 0.015, phase: 2, right: right)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-            postDockSwipeStep(progress: 0.0, phase: 4, right: right)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+            postDockSwipeStep(progress: 1.0, velocityX: vel, phase: 4, right: right)
         }
     }
 
-    private static func postDockSwipeStep(progress: Double, phase: Int64, right: Bool) {
+    private static func postDockSwipeStep(progress: Double, velocityX: Double, phase: Int64, right: Bool) {
         guard let event = CGEvent(source: nil) else { return }
-        event.setIntegerValueField(kCGSEventTypeField, value: 30)      // kCGSEventDockControl
-        event.setIntegerValueField(kCGEventGestureHIDType, value: 23)  // kIOHIDEventTypeDockSwipe
+        event.setIntegerValueField(kCGSEventTypeField, value: 30)       // kCGSEventDockControl
+        event.setIntegerValueField(kCGEventGestureHIDType, value: 23)   // kIOHIDEventTypeDockSwipe
         event.setIntegerValueField(kCGEventGestureSwipeMotion, value: 1) // Horizontal
         event.setDoubleValueField(kCGEventGestureSwipeProgress, value: progress)
-        event.setIntegerValueField(kCGEventGesturePhase, value: phase) // 1=Began, 2=Changed, 4=Ended
+        event.setDoubleValueField(kCGEventGestureSwipeVelX, value: velocityX)
+        event.setIntegerValueField(kCGEventGesturePhase, value: phase)  // 1=Began, 2=Changed, 4=Ended
         event.setIntegerValueField(kCGEventScrollGestureFlagBits, value: right ? 1 : 0)
         event.setDoubleValueField(kCGEventGestureZoomDeltaX, value: Double(Float.leastNonzeroMagnitude))
-        event.post(tap: .cgSessionEventTap)
+        event.post(tap: .cghidEventTap)
     }
 
     private static func postMakeKeyWindow(psn: inout ProcessSerialNumber, windowID: UInt32) {
