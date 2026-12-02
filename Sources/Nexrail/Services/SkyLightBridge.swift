@@ -130,7 +130,7 @@ enum SkyLightBridge {
         var magic: Int32 = 0x636f636f // 'coco'
         memcpy(&tokenBytes[8], &magic, 4)
 
-        for elementID: UInt64 in 0..<250 {
+        for elementID: UInt64 in 0..<400 {
             var idCopy = elementID
             memcpy(&tokenBytes[12], &idCopy, 8)
             let data = Data(tokenBytes) as CFData
@@ -146,6 +146,29 @@ enum SkyLightBridge {
         return nil
     }
 
+    /// Fast non-blocking AX lookup (cache + current-space kAXWindowsAttribute) for zero-latency click switching.
+    static func fastAXElement(pid: pid_t, windowID: UInt32) -> AXUIElement? {
+        if let cached = remoteElementCache[windowID] {
+            var checkWID: CGWindowID = 0
+            if _AXUIElementGetWindow(cached, &checkWID) == .success, checkWID == windowID {
+                return cached
+            }
+            remoteElementCache.removeValue(forKey: windowID)
+        }
+
+        guard AXIsProcessTrusted() else { return nil }
+        let appEl = AXUIElementCreateApplication(pid)
+        var windowsRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+           let axWindows = windowsRef as? [AXUIElement] {
+            for win in axWindows where self.windowID(for: win) == windowID {
+                remoteElementCache[windowID] = win
+                return win
+            }
+        }
+        return nil
+    }
+
     static func title(for axElement: AXUIElement) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(axElement, kAXTitleAttribute as CFString, &value) == .success else {
@@ -156,25 +179,68 @@ enum SkyLightBridge {
 
     @MainActor
     static func focusWindow(pid: pid_t, windowID: UInt32, axElement: AXUIElement? = nil) {
+        var psn = ProcessSerialNumber()
+        let status = _GetProcessForPID(pid, &psn)
+        if status == noErr {
+            // 0x200 = kCPSUserGenerated (targets the exact window across Spaces)
+            _ = setFrontProcessWithOptionsFn?(&psn, windowID, 0x200)
+            postMakeKeyWindow(psn: &psn, windowID: windowID)
+        }
+
+        if let el = axElement ?? fastAXElement(pid: pid, windowID: windowID) {
+            AXUIElementSetAttributeValue(el, kAXMainAttribute as CFString, kCFBooleanTrue)
+            AXUIElementPerformAction(el, kAXRaiseAction as CFString)
+        }
+
         if let app = NSRunningApplication(processIdentifier: pid) {
             if #available(macOS 14.0, *) {
                 NSApp.yieldActivation(to: app)
             }
             app.activate(options: [.activateIgnoringOtherApps])
         }
+    }
 
-        var psn = ProcessSerialNumber()
-        let status = _GetProcessForPID(pid, &psn)
-        if status == noErr {
-            // 0x200 = kCPSUserGenerated (focuses the exact window across Spaces)
-            _ = setFrontProcessWithOptionsFn?(&psn, windowID, 0x200)
-            postMakeKeyWindow(psn: &psn, windowID: windowID)
-        }
+    // MARK: - Dock Swipe Gesture Simulation
 
-        if let el = axElement ?? remoteAXElement(pid: pid, windowID: windowID) {
-            AXUIElementSetAttributeValue(el, kAXMainAttribute as CFString, kCFBooleanTrue)
-            AXUIElementPerformAction(el, kAXRaiseAction as CFString)
+    private static let kCGSEventTypeField = CGEventField(rawValue: 55)!
+    private static let kCGEventGestureHIDType = CGEventField(rawValue: 110)!
+    private static let kCGEventGestureSwipeMotion = CGEventField(rawValue: 123)!
+    private static let kCGEventGestureSwipeProgress = CGEventField(rawValue: 124)!
+    private static let kCGEventGesturePhase = CGEventField(rawValue: 132)!
+    private static let kCGEventScrollGestureFlagBits = CGEventField(rawValue: 135)!
+    private static let kCGEventGestureZoomDeltaX = CGEventField(rawValue: 139)!
+
+    static func performDockSwipe(right: Bool) {
+        postDockSwipeStep(progress: 0.0, phase: 1, right: right)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) {
+            postDockSwipeStep(progress: 0.55, phase: 2, right: right)
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) {
+            postDockSwipeStep(progress: 1.0, phase: 4, right: right)
+        }
+    }
+
+    /// Commits a CGSManagedDisplaySetCurrentSpace transition in Dock's compositor without needing a manual trackpad slide.
+    static func commitSpaceCompositorNudge(right: Bool = true) {
+        postDockSwipeStep(progress: 0.0, phase: 1, right: right)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) {
+            postDockSwipeStep(progress: 0.015, phase: 2, right: right)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
+            postDockSwipeStep(progress: 0.0, phase: 4, right: right)
+        }
+    }
+
+    private static func postDockSwipeStep(progress: Double, phase: Int64, right: Bool) {
+        guard let event = CGEvent(source: nil) else { return }
+        event.setIntegerValueField(kCGSEventTypeField, value: 30)      // kCGSEventDockControl
+        event.setIntegerValueField(kCGEventGestureHIDType, value: 23)  // kIOHIDEventTypeDockSwipe
+        event.setIntegerValueField(kCGEventGestureSwipeMotion, value: 1) // Horizontal
+        event.setDoubleValueField(kCGEventGestureSwipeProgress, value: progress)
+        event.setIntegerValueField(kCGEventGesturePhase, value: phase) // 1=Began, 2=Changed, 4=Ended
+        event.setIntegerValueField(kCGEventScrollGestureFlagBits, value: right ? 1 : 0)
+        event.setDoubleValueField(kCGEventGestureZoomDeltaX, value: Double(Float.leastNonzeroMagnitude))
+        event.post(tap: .cgSessionEventTap)
     }
 
     private static func postMakeKeyWindow(psn: inout ProcessSerialNumber, windowID: UInt32) {

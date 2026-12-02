@@ -326,7 +326,7 @@ struct TabBarView: View {
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TabPressButtonStyle())
             .foregroundStyle(.secondary)
             .help("Mode: \(settings.barMode.label) (click to switch)")
 
@@ -345,7 +345,7 @@ struct TabBarView: View {
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TabPressButtonStyle())
             .foregroundStyle(.secondary)
             .help("Preferences")
 
@@ -357,7 +357,7 @@ struct TabBarView: View {
                     .frame(width: 22, height: 24)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TabPressButtonStyle())
             .foregroundStyle(.secondary)
             .help("Hide bar (re-open from Menu Bar icon)")
         }
@@ -430,7 +430,7 @@ private struct SpaceTabButton: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TabPressButtonStyle())
         .onHover { hovering in
             isHovered = hovering
         }
@@ -528,7 +528,7 @@ private struct WindowTabButton: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TabPressButtonStyle())
 
             if showCloseOnHover && isHovered {
                 Button(action: onClose) {
@@ -602,5 +602,14 @@ private struct WindowTabButton: View {
                 .frame(width: 18, height: 2)
                 .padding(.bottom, 1)
         }
+    }
+}
+
+private struct TabPressButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }

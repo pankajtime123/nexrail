@@ -53,6 +53,11 @@ final class SpaceManager: ObservableObject {
         let settings = AppSettings.shared
         let displaySpaces = SkyLightBridge.copyManagedDisplaySpaces()
         let cgWindows = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let regularPIDs = Set(
+            NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular && !$0.isTerminated }
+                .map(\.processIdentifier)
+        )
 
         var windowInfoByID: [UInt32: [String: Any]] = [:]
         var windowsBySpace: [UInt64: [SpaceWindowRef]] = [:]
@@ -69,10 +74,13 @@ final class SpaceManager: ObservableObject {
             let layer = (info[kCGWindowLayer as String] as? Int) ?? -1
             guard layer == 0 else { continue }
 
+            let alpha = (info[kCGWindowAlpha as String] as? Double) ?? 1.0
+            guard alpha > 0 else { continue }
+
             if let boundsDict = info[kCGWindowBounds as String] as? [String: Any],
                let width = boundsDict["Width"] as? Double,
                let height = boundsDict["Height"] as? Double,
-               (width < 80 || height < 60) {
+               (width < 120 || height < 80) {
                 continue
             }
 
@@ -82,11 +90,14 @@ final class SpaceManager: ObservableObject {
                 cachedWindowTitles[wid] = cgTitle
             }
 
+            guard regularPIDs.contains(pid) else { continue }
+
             let spaceIDs = SkyLightBridge.spacesForWindow(wid)
+            // Skip windows assigned to "All Desktops" so Desktop switching targets a Space-specific window
+            guard spaceIDs.count == 1, let targetSID = spaceIDs.first else { continue }
+
             let ref = SpaceWindowRef(wid: wid, pid: pid, title: cgTitle)
-            for sid in spaceIDs {
-                windowsBySpace[sid, default: []].append(ref)
-            }
+            windowsBySpace[targetSID, default: []].append(ref)
         }
 
         var nextTopWindowBySpace: [UInt64: SpaceWindowRef] = [:]
@@ -198,30 +209,46 @@ final class SpaceManager: ObservableObject {
     func activateSpace(_ space: SpaceItem) {
         if space.isFullScreenSpace, let pid = space.pid, let wid = space.fullScreenWindowID {
             SkyLightBridge.focusWindow(pid: pid, windowID: wid)
-            scheduleRefresh(delay: 0.2)
+            scheduleRefresh(delay: 0.35)
             return
         }
 
-        // Desktop Space
+        // Desktop Space with a visible window: focusing that window triggers a smooth native Space slide
         if let topWin = topWindowBySpace[space.id] {
             SkyLightBridge.focusWindow(pid: topWin.pid, windowID: topWin.wid)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
                 if SkyLightBridge.activeSpaceID() != space.id {
-                    SkyLightBridge.setCurrentSpace(space.id, displayIdentifier: space.displayIdentifier)
-                    self?.triggerDesktopShortcutIfConfigured(desktopNumber: space.desktopNumber ?? space.index)
+                    self?.switchToEmptyOrUnfocusedSpace(space)
+                } else {
+                    self?.scheduleRefresh(delay: 0.05)
                 }
-                self?.scheduleRefresh(delay: 0.2)
             }
             return
         }
 
         // Empty Desktop Space
-        SkyLightBridge.setCurrentSpace(space.id, displayIdentifier: space.displayIdentifier)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+        switchToEmptyOrUnfocusedSpace(space)
+    }
+
+    private func switchToEmptyOrUnfocusedSpace(_ space: SpaceItem) {
+        let currentIndex = spaces.first(where: { $0.isActive })?.index ?? space.index
+        let delta = space.index - currentIndex
+
+        if abs(delta) == 1 {
+            SkyLightBridge.performDockSwipe(right: delta > 0)
+            scheduleRefresh(delay: 0.42)
+            return
+        }
+
+        let triggeredShortcut = triggerDesktopShortcutIfConfigured(desktopNumber: space.desktopNumber ?? space.index)
+        let delay: TimeInterval = triggeredShortcut ? 0.12 : 0.0
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             if SkyLightBridge.activeSpaceID() != space.id {
-                self?.triggerDesktopShortcutIfConfigured(desktopNumber: space.desktopNumber ?? space.index)
+                SkyLightBridge.setCurrentSpace(space.id, displayIdentifier: space.displayIdentifier)
+                SkyLightBridge.commitSpaceCompositorNudge(right: delta >= 0)
             }
-            self?.scheduleRefresh(delay: 0.2)
+            self?.scheduleRefresh(delay: 0.25)
         }
     }
 
@@ -287,7 +314,8 @@ final class SpaceManager: ObservableObject {
         return defaultAppIcon
     }
 
-    private func triggerDesktopShortcutIfConfigured(desktopNumber: Int) {
+    @discardableResult
+    private func triggerDesktopShortcutIfConfigured(desktopNumber: Int) -> Bool {
         // Symbolic hotkeys 118..126 correspond to "Switch to Desktop 1..9"
         let hotkeyID = 117 + desktopNumber
         guard let prefs = UserDefaults(suiteName: "com.apple.symbolichotkeys"),
@@ -297,7 +325,7 @@ final class SpaceManager: ObservableObject {
               let value = entry["value"] as? [String: Any],
               let params = value["parameters"] as? [Int],
               params.count >= 3 else {
-            return
+            return false
         }
 
         let keyCode = CGKeyCode(params[1])
@@ -306,12 +334,13 @@ final class SpaceManager: ObservableObject {
         guard let source = CGEventSource(stateID: .hidSystemState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
-            return
+            return false
         }
         down.flags = flags
         up.flags = flags
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
+        return true
     }
 
     private func setupObservers() {
