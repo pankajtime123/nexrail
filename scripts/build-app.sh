@@ -5,17 +5,34 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="Nexrail"
 BUILD_DIR="$ROOT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
+DMG_PATH="$BUILD_DIR/$APP_NAME.dmg"
+ZIP_PATH="$BUILD_DIR/$APP_NAME-macOS.zip"
+DMG_STAGING="$BUILD_DIR/dmg-staging"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 ICON_SRC="$ROOT_DIR/Resources/AppIcon.icns"
 
+UNIVERSAL=false
+PACKAGE_RELEASE=false
+for arg in "$@"; do
+  case "$arg" in
+    --universal) UNIVERSAL=true ;;
+    --package) PACKAGE_RELEASE=true ;;
+  esac
+done
+
 cd "$ROOT_DIR"
 
 echo "Building $APP_NAME (release)..."
-swift build -c release
+if [[ "$UNIVERSAL" == "true" ]]; then
+  swift build -c release --arch arm64 --arch x86_64
+  BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/$APP_NAME"
+else
+  swift build -c release
+  BIN_PATH="$(swift build -c release --show-bin-path)/$APP_NAME"
+fi
 
-BIN_PATH="$(swift build -c release --show-bin-path)/$APP_NAME"
 if [[ ! -f "$BIN_PATH" ]]; then
   echo "Error: compiled binary not found at $BIN_PATH"
   exit 1
@@ -68,6 +85,22 @@ EOF
 
 echo "Ad-hoc signing $APP_BUNDLE..."
 codesign --force --deep --sign - "$APP_BUNDLE"
+
+if [[ "$PACKAGE_RELEASE" == "true" ]]; then
+  echo "Packaging $DMG_PATH and $ZIP_PATH..."
+  rm -rf "$DMG_STAGING" "$DMG_PATH" "$ZIP_PATH"
+  mkdir -p "$DMG_STAGING"
+  cp -R "$APP_BUNDLE" "$DMG_STAGING/"
+  ln -s /Applications "$DMG_STAGING/Applications"
+
+  hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGING" -ov -format UDZO "$DMG_PATH"
+  rm -rf "$DMG_STAGING"
+
+  ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$ZIP_PATH"
+  echo "Packaged:"
+  echo "  $DMG_PATH"
+  echo "  $ZIP_PATH"
+fi
 
 echo "Done! App bundle created at:"
 echo "  $APP_BUNDLE"
